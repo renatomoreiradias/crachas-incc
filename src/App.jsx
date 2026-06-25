@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
 
-const TURNOS = ["Manhã", "Tarde", "Noite"];
+const TURNOS = ["Manhã", "Noite"];
 const TAMANHOS = ["PP", "P", "M", "G", "GG", "XG"];
 
 const CORES_DISPONIVEIS = [
@@ -32,6 +32,12 @@ const mesLabel = (iso) => {
 const initials = (nome) =>
   nome.split(" ").filter(Boolean).map((n) => n[0]).slice(0, 2).join("");
 
+const normalize = (str) =>
+  (str || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
 const C = {
   bg: "#020617",
   card: "#0d1929",
@@ -50,9 +56,336 @@ const C = {
   successText: "#a7f3d0",
   warnBg: "#451a03",
   warnText: "#fed7aa",
-  dangerBg: "#450a0a",
-  dangerBorder: "#b91c1c",
-  dangerText: "#fecaca",
+  dangerBg: "#1f2933",
+  dangerBorder: "#f97316",
+  dangerText: "#fed7aa",
+};
+
+const RelatorioPorCultoMembros = ({ culto, checkins, ministerios, cor }) => {
+  const usados = checkins.filter((ck) => ck.status); // qualquer status
+  if (!usados.length) {
+    return (
+      <div
+        style={{
+          color: "#9ca3af",
+          fontSize: 14,
+          textAlign: "center",
+          padding: "1.5rem 0",
+        }}
+      >
+        Nenhum membro registrado neste culto.
+      </div>
+    );
+  }
+
+  const porMembro = {};
+  usados.forEach((ck) => {
+    porMembro[ck.membro_id] = ck;
+  });
+  const lista = Object.values(porMembro).sort((a, b) =>
+    a.membro_nome.localeCompare(b.membro_nome, "pt-BR")
+  );
+
+  return (
+    <>
+      <div style={{ fontSize: 13, color: "#9ca3af", marginBottom: 8 }}>
+        {lista.length} membro(s) servindo em {formatDate(culto.data)} —{" "}
+        {culto.turno}
+      </div>
+      {lista.map((ck) => {
+        const min = ministerios.find((m) => m.id === ck.ministerio_id);
+        const c = cor(ck.ministerio_id);
+        return (
+          <div
+            key={ck.membro_id}
+            style={{
+              background: "#0d1929",
+              border: "1px solid #1f2937",
+              borderRadius: 16,
+              padding: "10px 14px",
+              marginBottom: 8,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 999,
+                    background: c.bg,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: c.text,
+                  }}
+                >
+                  {initials(ck.membro_nome)}
+                </div>
+                <div>
+                  <div
+                    style={{
+                      fontSize: 13,
+                      fontWeight: 600,
+                      color: "#e5e7eb",
+                    }}
+                  >
+                    {ck.membro_nome}
+                  </div>
+                  <div style={{ fontSize: 11, color: "#9ca3af" }}>
+                    {min?.nome || "Sem ministério"}
+                  </div>
+                </div>
+              </div>
+              <span
+                style={{
+                  fontSize: 11,
+                  padding: "3px 10px",
+                  borderRadius: 999,
+                  background:
+                    ck.status === "retirado" ? "#451a03" : "#022c22",
+                  color:
+                    ck.status === "retirado" ? "#fed7aa" : "#a7f3d0",
+                  fontWeight: 600,
+                }}
+              >
+                {ck.status === "retirado" ? "Retirado" : "Devolvido"}
+              </span>
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+const RelatorioPorCultoMinisterios = ({
+  culto,
+  checkins,
+  ministerios,
+  cor,
+}) => {
+  const usados = checkins.filter((ck) => ck.status);
+  if (!usados.length) {
+    return (
+      <div
+        style={{
+          color: "#9ca3af",
+          fontSize: 14,
+          textAlign: "center",
+          padding: "1.5rem 0",
+        }}
+      >
+        Nenhum membro registrado neste culto.
+      </div>
+    );
+  }
+
+  const map = {};
+  usados.forEach((ck) => {
+    const minId = ck.ministerio_id;
+    if (!map[minId]) {
+      map[minId] = {
+        minId,
+        membrosSet: new Set(),
+      };
+    }
+    map[minId].membrosSet.add(ck.membro_id);
+  });
+
+  const lista = Object.values(map).map((m) => ({
+    minId: m.minId,
+    qtd: m.membrosSet.size,
+    nome:
+      ministerios.find((mi) => mi.id === m.minId)?.nome || "Sem ministério",
+  }));
+
+  lista.sort((a, b) => b.qtd - a.qtd);
+
+  return (
+    <>
+      <div style={{ fontSize: 13, color: "#9ca3af", marginBottom: 8 }}>
+        Quantidade de pessoas por ministério em {formatDate(culto.data)} —{" "}
+        {culto.turno}
+      </div>
+      {lista.map((m) => {
+        const c = cor(m.minId);
+        return (
+          <div key={m.minId} style={{ ...{
+              background: "#0d1929",
+              border: "1px solid #1f2937",
+              borderRadius: 16,
+              padding: "10px 14px",
+              marginBottom: 8,
+            } }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: 999,
+                    background: c.bg,
+                    border: `1px solid ${c.border}`,
+                  }}
+                />
+                <div>
+                  <div
+                    style={{
+                      fontSize: 13,
+                      fontWeight: 600,
+                      color: "#e5e7eb",
+                    }}
+                  >
+                    {m.nome}
+                  </div>
+                </div>
+              </div>
+              <span
+                style={{
+                  fontSize: 11,
+                  padding: "3px 10px",
+                  borderRadius: 999,
+                  background: "#020617",
+                  color: "#e5e7eb",
+                }}
+              >
+                {m.qtd} pessoa(s)
+              </span>
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+const exportarPDFPorCulto = (cultoId, tipo, cultos, checkins, ministerios) => {
+  const culto = cultos.find((c) => c.id === cultoId);
+  if (!culto) return;
+  const usados = checkins.filter((ck) => ck.culto_id === cultoId && ck.status);
+
+  if (!usados.length) {
+    alert("Nenhum membro registrado neste culto.");
+    return;
+  }
+
+  const titulo =
+    tipo === "membros"
+      ? "Membros que serviram no culto"
+      : "Pessoas por ministério no culto";
+
+  let linhas = "";
+
+  if (tipo === "membros") {
+    const porMembro = {};
+    usados.forEach((ck) => (porMembro[ck.membro_id] = ck));
+    const lista = Object.values(porMembro).sort((a, b) =>
+      a.membro_nome.localeCompare(b.membro_nome, "pt-BR")
+    );
+
+    linhas = `<table style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead>
+        <tr style="background:#E0F2FE;color:#0C4A6E">
+          <th style="padding:8px;text-align:left;border:1px solid #ccc">Nome</th>
+          <th style="padding:8px;text-align:left;border:1px solid #ccc">Ministério</th>
+          <th style="padding:8px;text-align:left;border:1px solid #ccc">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${lista
+          .map((ck) => {
+            const minNome =
+              ministerios.find((m) => m.id === ck.ministerio_id)?.nome ||
+              "Sem ministério";
+            const st =
+              ck.status === "retirado" ? "Retirado (não devolvido)" : "Devolvido";
+            return `<tr>
+              <td style="padding:7px;border:1px solid #ddd">${ck.membro_nome}</td>
+              <td style="padding:7px;border:1px solid #ddd">${minNome}</td>
+              <td style="padding:7px;border:1px solid #ddd">${st}</td>
+            </tr>`;
+          })
+          .join("")}
+      </tbody>
+    </table>`;
+  } else {
+    const map = {};
+    usados.forEach((ck) => {
+      const minId = ck.ministerio_id;
+      if (!map[minId]) {
+        map[minId] = { minId, set: new Set() };
+      }
+      map[minId].set.add(ck.membro_id);
+    });
+
+    const lista = Object.values(map)
+      .map((m) => ({
+        minId: m.minId,
+        qtd: m.set.size,
+        nome:
+          ministerios.find((mi) => mi.id === m.minId)?.nome ||
+          "Sem ministério",
+      }))
+      .sort((a, b) => b.qtd - a.qtd);
+
+    linhas = `<table style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead>
+        <tr style="background:#E0F2FE;color:#0C4A6E">
+          <th style="padding:8px;text-align:left;border:1px solid #ccc">Ministério</th>
+          <th style="padding:8px;text-align:center;border:1px solid #ccc">Pessoas</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${lista
+          .map(
+            (m) => `<tr>
+            <td style="padding:7px;border:1px solid #ddd">${m.nome}</td>
+            <td style="padding:7px;border:1px solid #ddd;text-align:center">${m.qtd}</td>
+          </tr>`
+          )
+          .join("")}
+      </tbody>
+    </table>`;
+  }
+
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8">
+    <title>${titulo}</title>
+    <style>
+      body{font-family:Arial,sans-serif;padding:32px;color:#111827}
+      h1{font-size:20px;margin-bottom:4px}
+      .sub{font-size:13px;color:#6b7280;margin-bottom:24px}
+    </style>
+    </head><body>
+    <h1>Igreja INCC — ${titulo}</h1>
+    <div class="sub">
+      Culto: ${formatDate(culto.data)} — ${culto.turno}
+    </div>
+    ${linhas}
+    <div style="margin-top:24px;font-size:11px;color:#9ca3af">
+      Gerado em ${formatDate(hoje())}
+    </div>
+  </body></html>`;
+
+  const win = window.open("", "_blank");
+  win.document.write(html);
+  win.document.close();
+  win.focus();
+  setTimeout(() => win.print(), 500);
 };
 
 export default function App() {
@@ -68,6 +401,9 @@ export default function App() {
   const [buscaMembros, setBuscaMembros] = useState("");
   const [relMes, setRelMes] = useState("");
   const [relTipo, setRelTipo] = useState("frequencia");
+  const [subTelaRelatorios, setSubTelaRelatorios] = useState("mensal"); // "mensal" ou "culto"
+  const [relCultoId, setRelCultoId] = useState("");
+  const [relCultoTipo, setRelCultoTipo] = useState("membros"); // "membros" ou "ministerios"
   const [showNovoMembro, setShowNovoMembro] = useState(false);
   const [novoMembroNome, setNovoMembroNome] = useState("");
   const [novoMembroMin, setNovoMembroMin] = useState("");
@@ -158,6 +494,18 @@ export default function App() {
     setCultoAtivo(updated);
     setCultos(cultos.map((c) => c.id === updated.id ? updated : c));
     setConfirmEncerrar(false);
+  };
+
+  const reabrirCulto = async () => {
+    if (!cultoAtivo) return;
+    await supabase
+      .from("cultos")
+      .update({ encerrado: false })
+      .eq("id", cultoAtivo.id);
+
+    const updated = { ...cultoAtivo, encerrado: false };
+    setCultoAtivo(updated);
+    setCultos(cultos.map((c) => (c.id === updated.id ? updated : c)));
   };
 
   const salvarComentarioCulto = async () => {
@@ -894,47 +1242,58 @@ export default function App() {
           ) : (
             <>
               <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: 12,
-                }}
-              >
-                <div>
-                  <div
-                    style={{
-                      fontSize: 16,
-                      fontWeight: 600,
-                    }}
-                  >
-                    {formatDate(cultoAtivo.data)} — {cultoAtivo.turno}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: 13,
-                      color: C.muted,
-                    }}
-                  >
-                    {cultoAtivo.encerrado
-                      ? "Culto encerrado. Registros disponíveis apenas para consulta."
-                      : "Toque no nome do membro para registrar retirada ou devolução do crachá."}
-                  </div>
-                </div>
-                {!cultoAtivo.encerrado && (
-                  <button
-                    style={{
-                      ...s.btn,
-                      borderColor: C.dangerBorder,
-                      color: C.dangerText,
-                    }}
-                    onClick={() => setConfirmEncerrar(true)}
-                  >
-                    Encerrar culto
-                  </button>
-                )}
-              </div>
+  style={{
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 12,
+  }}
+>
+  <div>
+    <div
+      style={{
+        fontSize: 16,
+        fontWeight: 600,
+      }}
+    >
+      {formatDate(cultoAtivo.data)} — {cultoAtivo.turno}
+    </div>
+    <div
+      style={{
+        fontSize: 13,
+        color: C.muted,
+      }}
+    >
+      {cultoAtivo.encerrado
+        ? "Culto encerrado. Você pode reabrir para ajustar registros, se necessário."
+        : "Toque no nome do membro para registrar retirada ou devolução do crachá."}
+    </div>
+  </div>
 
+  {cultoAtivo.encerrado ? (
+    <button
+      style={{
+        ...s.btn,
+        borderColor: C.primaryBorder,
+        color: C.primaryText,
+      }}
+      onClick={reabrirCulto}
+    >
+      Reabrir culto
+    </button>
+  ) : (
+    <button
+      style={{
+        ...s.btn,
+        borderColor: C.dangerBorder,
+        color: C.dangerText,
+      }}
+      onClick={() => setConfirmEncerrar(true)}
+    >
+      Encerrar culto
+    </button>
+  )}
+</div>
               {confirmEncerrar && (
                 <div
                   style={{
@@ -1085,16 +1444,43 @@ export default function App() {
                   </div>
                 )}
               </div>
-              {naoDevolvidos().length > 0 && (
-                <div
+ 
+               <div
+                style={{
+                  position: "relative",
+                  marginBottom: 12,
+                }}
+              >
+                <input
+                  value={busca}
+                  onChange={(e) => setBusca(e.target.value)}
+                  placeholder="Buscar membro pelo nome..."
+                  style={{ ...s.input, paddingLeft: 32 }}
+                />
+                <span
                   style={{
-                    background: C.dangerBg,
-                    border: `1px solid ${C.dangerBorder}`,
-                    borderRadius: 16,
-                    padding: "12px 14px",
-                    marginBottom: 12,
+                    position: "absolute",
+                    left: 12,
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    fontSize: 14,
+                    color: C.faint,
                   }}
                 >
+                  🔍
+                </span>
+              </div>
+ 
+{!busca && naoDevolvidos().length > 0 && (
+  <div
+    style={{
+      background: C.dangerBg,
+      border: `1px solid ${C.dangerBorder}`,
+      borderRadius: 16,
+      padding: "12px 14px",
+      marginBottom: 12,
+    }}
+  >
                   <div
                     style={{
                       fontSize: 13,
@@ -1164,10 +1550,11 @@ export default function App() {
                         <span
                           style={{
                             fontSize: 11,
-                            color: C.dangerText,
-                            background: C.dangerBorder,
+                            color: "#111827",
+                            background: "#f6f0d8",
                             padding: "3px 10px",
                             borderRadius: 999,
+                            fontWeight: 600,
                           }}
                         >
                           {
@@ -1182,39 +1569,9 @@ export default function App() {
                 </div>
               )}
 
-              <div
-                style={{
-                  position: "relative",
-                  marginBottom: 12,
-                }}
-              >
-                <input
-                  value={busca}
-                  onChange={(e) => setBusca(e.target.value)}
-                  placeholder="Buscar membro pelo nome..."
-                  style={{ ...s.input, paddingLeft: 32 }}
-                />
-                <span
-                  style={{
-                    position: "absolute",
-                    left: 12,
-                    top: "50%",
-                    transform: "translateY(-50%)",
-                    fontSize: 14,
-                    color: C.faint,
-                  }}
-                >
-                  🔍
-                </span>
-              </div>
-
               {todosMembros()
-                .filter(
-                  (m) =>
-                    !busca ||
-                    m.nome.toLowerCase().includes(busca.toLowerCase())
-                )
-                .map((membro) => {
+  .filter((m) => !busca || normalize(m.nome).includes(normalize(busca)))
+  .map((membro) => {
                   const ck = checkinDoCulto(membro.id);
                   const c = cor(membro.ministerio_id);
                   const minNome =
@@ -1436,15 +1793,11 @@ export default function App() {
                 style={{ ...s.input, marginBottom: 10 }}
               />
 
-              {todosMembros()
-                .filter(
-                  (m) =>
-                    !buscaMembros ||
-                    m.nome
-                      .toLowerCase()
-                      .includes(buscaMembros.toLowerCase())
-                )
-                .map((m) => {
+{todosMembros()
+  .filter(
+    (m) => !buscaMembros || normalize(m.nome).includes(normalize(buscaMembros))
+  )
+  .map((m) => {
                   const c = cor(m.ministerio_id);
                   const minNome =
                     ministerios.find(
@@ -1656,15 +2009,20 @@ export default function App() {
                                   gap: 8,
                                 }}
                               >
-                                <input
-                                  type="checkbox"
-                                  checked={editRecebeuSqueeze}
-                                  onChange={(e) =>
-                                    setEditRecebeuSqueeze(
-                                      e.target.checked
-                                    )
-                                  }
-                                />
+<input
+  type="checkbox"
+  checked={editRecebeuSqueeze}
+  onChange={(e) => {
+    const checked = e.target.checked;
+    setEditRecebeuSqueeze(checked);
+    if (checked && !editDataSqueeze) {
+      setEditDataSqueeze(hoje());
+    }
+    if (!checked) {
+      setEditDataSqueeze("");
+    }
+  }}
+/>
                                 <span style={{ fontSize: 13 }}>
                                   Entregue
                                 </span>
@@ -1698,15 +2056,20 @@ export default function App() {
                                   gap: 8,
                                 }}
                               >
-                                <input
-                                  type="checkbox"
-                                  checked={editRecebeuCordao}
-                                  onChange={(e) =>
-                                    setEditRecebeuCordao(
-                                      e.target.checked
-                                    )
-                                  }
-                                />
+<input
+  type="checkbox"
+  checked={editRecebeuCordao}
+  onChange={(e) => {
+    const checked = e.target.checked;
+    setEditRecebeuCordao(checked);
+    if (checked && !editDataCordao) {
+      setEditDataCordao(hoje());
+    }
+    if (!checked) {
+      setEditDataCordao("");
+    }
+  }}
+/>
                                 <span style={{ fontSize: 13 }}>
                                   Entregue
                                 </span>
@@ -1740,15 +2103,21 @@ export default function App() {
                                   gap: 8,
                                 }}
                               >
-                                <input
-                                  type="checkbox"
-                                  checked={editRecebeuCamisa}
-                                  onChange={(e) =>
-                                    setEditRecebeuCamisa(
-                                      e.target.checked
-                                    )
-                                  }
-                                />
+<input
+  type="checkbox"
+  checked={editRecebeuCamisa}
+  onChange={(e) => {
+    const checked = e.target.checked;
+    setEditRecebeuCamisa(checked);
+    if (checked && !editDataCamisa) {
+      setEditDataCamisa(hoje());
+    }
+    if (!checked) {
+      setEditDataCamisa("");
+      setEditTamanhoCamisa("");
+    }
+  }}
+/>
                                 <span style={{ fontSize: 13 }}>
                                   Recebeu
                                 </span>
@@ -2166,411 +2535,433 @@ export default function App() {
       )}
 
       {/* RELATÓRIOS */}
+
+      {/* RELATÓRIOS */}
       {tela === "relatorios" && (
         <div>
-          <div
-            style={{
-              fontSize: 16,
-              fontWeight: 600,
-              marginBottom: 12,
-            }}
-          >
+          <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 12 }}>
             Relatórios
           </div>
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns:
-                relTipo.startsWith("entregas") || mesesOpts.length === 0
-                  ? "1fr"
-                  : "1fr 1fr",
-              gap: 10,
-              marginBottom: 16,
-            }}
-          >
-            {mesesOpts.length > 0 &&
-              !relTipo.startsWith("entregas") && (
-                <div>
-                  <label style={s.label}>Período</label>
-                  <select
-                    value={mesSel}
-                    onChange={(e) => setRelMes(e.target.value)}
-                    style={s.input}
-                  >
-                    {mesesOpts.map((m) => (
-                      <option key={m} value={m}>
-                        {mesLabel(m)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-            <div>
-              <label style={s.label}>Tipo de relatório</label>
-              <select
-                value={relTipo}
-                onChange={(e) => setRelTipo(e.target.value)}
-                style={s.input}
-              >
-                <option value="frequencia">Frequência por membro</option>
-                <option value="ministerios">Membros por ministério</option>
-                <option value="naodevolvidos">
-                  Crachás não devolvidos
-                </option>
-                <option value="entregas_squeeze">
-                  Entregas de Squeeze
-                </option>
-                <option value="entregas_cordao">
-                  Entregas de cordão do crachá
-                </option>
-                <option value="entregas_camisa">
-                  Entregas de camisetas do ministério
-                </option>
-              </select>
-            </div>
+          {/* Sub‑abas: Por mês / Por culto */}
+          <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+            <button
+              style={s.subTab(subTelaRelatorios === "mensal")}
+              onClick={() => setSubTelaRelatorios("mensal")}
+            >
+              Por mês
+            </button>
+            <button
+              style={s.subTab(subTelaRelatorios === "culto")}
+              onClick={() => setSubTelaRelatorios("culto")}
+            >
+              Por culto
+            </button>
           </div>
 
-          {/* RELATÓRIOS DE ENTREGAS */}
-          {relTipo.startsWith("entregas") ? (
+          {subTelaRelatorios === "mensal" ? (
             <>
               <div
                 style={{
-                  display: "flex",
-                  justifyContent: "flex-end",
-                  marginBottom: 12,
+                  display: "grid",
+                  gridTemplateColumns:
+                    relTipo.startsWith("entregas") || mesesOpts.length === 0
+                      ? "1fr"
+                      : "1fr 1fr",
+                  gap: 10,
+                  marginBottom: 16,
                 }}
               >
-                <button
-                  style={s.btnPrimary}
-                  onClick={() => exportarPDF("", relTipo)}
-                >
-                  ⬇ Exportar PDF
-                </button>
+                {mesesOpts.length > 0 &&
+                  !relTipo.startsWith("entregas") && (
+                    <div>
+                      <label style={s.label}>Período</label>
+                      <select
+                        value={mesSel}
+                        onChange={(e) => setRelMes(e.target.value)}
+                        style={s.input}
+                      >
+                        {mesesOpts.map((m) => (
+                          <option key={m} value={m}>
+                            {mesLabel(m)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                <div>
+                  <label style={s.label}>Tipo de relatório</label>
+                  <select
+                    value={relTipo}
+                    onChange={(e) => setRelTipo(e.target.value)}
+                    style={s.input}
+                  >
+                    <option value="frequencia">Frequência por membro</option>
+                    <option value="ministerios">Membros por ministério</option>
+                    <option value="naodevolvidos">Crachás não devolvidos</option>
+                    <option value="entregas_squeeze">Entregas de Squeeze</option>
+                    <option value="entregas_cordao">
+                      Entregas de cordão do crachá
+                    </option>
+                    <option value="entregas_camisa">
+                      Entregas de camisetas do ministério
+                    </option>
+                  </select>
+                </div>
               </div>
 
-              {(() => {
-                const membrosSqueeze = membros.filter(
-                  (m) => m.recebeu_squeeze
-                );
-                const membrosCordao = membros.filter(
-                  (m) => m.recebeu_cordao
-                );
-                const membrosCamisa = membros.filter(
-                  (m) => m.recebeu_camisa
-                );
-
-                if (relTipo === "entregas_squeeze") {
-                  if (!membrosSqueeze.length) {
-                    return (
-                      <div
-                        style={{
-                          color: C.muted,
-                          fontSize: 14,
-                          textAlign: "center",
-                          padding: "1.5rem 0",
-                        }}
-                      >
-                        Nenhuma entrega de squeeze registrada ainda.
-                      </div>
-                    );
-                  }
-                  return (
-                    <div
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 12,
-                      }}
-                    >
-                      <div style={s.card}>
-                        <div
-                          style={{
-                            fontSize: 14,
-                            fontWeight: 600,
-                            marginBottom: 8,
-                            color: C.successText,
-                          }}
-                        >
-                          Squeeze entregue ({membrosSqueeze.length})
-                        </div>
-                        {membrosSqueeze.map((m) => {
-                          const c = cor(m.ministerio_id);
-                          const minNome =
-                            ministerios.find(
-                              (min) => min.id === m.ministerio_id
-                            )?.nome || "";
-                          return (
-                            <div
-                              key={m.id}
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                padding: "4px 0",
-                                borderTop: `1px solid ${C.border}`,
-                              }}
-                            >
-                              <div
-                                style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: 8,
-                                }}
-                              >
-                                <div
-                                  style={{
-                                    width: 26,
-                                    height: 26,
-                                    borderRadius: 999,
-                                    background: c.bg,
-                                    display: "flex",
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                    fontSize: 11,
-                                    fontWeight: 600,
-                                    color: c.text,
-                                  }}
-                                >
-                                  {initials(m.nome)}
-                                </div>
-                                <div>
-                                  <div
-                                    style={{
-                                      fontSize: 13,
-                                      color: C.text,
-                                    }}
-                                  >
-                                    {m.nome}
-                                  </div>
-                                  <div
-                                    style={{
-                                      fontSize: 11,
-                                      color: C.muted,
-                                    }}
-                                  >
-                                    {minNome}
-                                  </div>
-                                </div>
-                              </div>
-                              <div
-                                style={{
-                                  fontSize: 11,
-                                  color: C.muted,
-                                }}
-                              >
-                                {m.data_squeeze
-                                  ? `Entregue em ${formatDate(
-                                      m.data_squeeze
-                                    )}`
-                                  : ""}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                }
-
-                if (relTipo === "entregas_cordao") {
-                  if (!membrosCordao.length) {
-                    return (
-                      <div
-                        style={{
-                          color: C.muted,
-                          fontSize: 14,
-                          textAlign: "center",
-                          padding: "1.5rem 0",
-                        }}
-                      >
-                        Nenhuma entrega de cordão registrada ainda.
-                      </div>
-                    );
-                  }
-                  return (
-                    <div
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 12,
-                      }}
-                    >
-                      <div style={s.card}>
-                        <div
-                          style={{
-                            fontSize: 14,
-                            fontWeight: 600,
-                            marginBottom: 8,
-                            color: C.primaryText,
-                          }}
-                        >
-                          Cordão do crachá entregue (
-                          {membrosCordao.length})
-                        </div>
-                        {membrosCordao.map((m) => {
-                          const c = cor(m.ministerio_id);
-                          const minNome =
-                            ministerios.find(
-                              (min) => min.id === m.ministerio_id
-                            )?.nome || "";
-                          return (
-                            <div
-                              key={m.id}
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                padding: "4px 0",
-                                borderTop: `1px solid ${C.border}`,
-                              }}
-                            >
-                              <div
-                                style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: 8,
-                                }}
-                              >
-                                <div
-                                  style={{
-                                    width: 26,
-                                    height: 26,
-                                    borderRadius: 999,
-                                    background: c.bg,
-                                    display: "flex",
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                    fontSize: 11,
-                                    fontWeight: 600,
-                                    color: c.text,
-                                  }}
-                                >
-                                  {initials(m.nome)}
-                                </div>
-                                <div>
-                                  <div
-                                    style={{
-                                      fontSize: 13,
-                                      color: C.text,
-                                    }}
-                                  >
-                                    {m.nome}
-                                  </div>
-                                  <div
-                                    style={{
-                                      fontSize: 11,
-                                      color: C.muted,
-                                    }}
-                                  >
-                                    {minNome}
-                                  </div>
-                                </div>
-                              </div>
-                              <div
-                                style={{
-                                  fontSize: 11,
-                                  color: C.muted,
-                                }}
-                              >
-                                {m.data_cordao
-                                  ? `Entregue em ${formatDate(
-                                      m.data_cordao
-                                    )}`
-                                  : ""}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                }
-
-                // relTipo === "entregas_camisa"
-                if (!membrosCamisa.length) {
-                  return (
-                    <div
-                      style={{
-                        color: C.muted,
-                        fontSize: 14,
-                        textAlign: "center",
-                        padding: "1.5rem 0",
-                      }}
-                    >
-                      Nenhuma entrega de camiseta registrada ainda.
-                    </div>
-                  );
-                }
-                return (
+              {/* RELATÓRIOS DE ENTREGAS */}
+              {relTipo.startsWith("entregas") ? (
+                <>
                   <div
                     style={{
                       display: "flex",
-                      flexDirection: "column",
-                      gap: 12,
+                      justifyContent: "flex-end",
+                      marginBottom: 12,
                     }}
                   >
-                    <div style={s.card}>
-                      <div
-                        style={{
-                          fontSize: 14,
-                          fontWeight: 600,
-                          marginBottom: 8,
-                          color: C.primaryText,
-                        }}
-                      >
-                        Camiseta do ministério entregue (
-                        {membrosCamisa.length})
-                      </div>
-                      {membrosCamisa.map((m) => {
-                        const c = cor(m.ministerio_id);
-                        const minNome =
-                          ministerios.find(
-                            (min) => min.id === m.ministerio_id
-                          )?.nome || "";
+                    <button
+                      style={s.btnPrimary}
+                      onClick={() => exportarPDF("", relTipo)}
+                    >
+                      ⬇ Exportar PDF
+                    </button>
+                  </div>
+
+                  {(() => {
+                    const membrosSqueeze = membros.filter(
+                      (m) => m.recebeu_squeeze
+                    );
+                    const membrosCordao = membros.filter(
+                      (m) => m.recebeu_cordao
+                    );
+                    const membrosCamisa = membros.filter(
+                      (m) => m.recebeu_camisa
+                    );
+
+                    if (relTipo === "entregas_squeeze") {
+                      if (!membrosSqueeze.length) {
                         return (
                           <div
-                            key={m.id}
                             style={{
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              padding: "4px 0",
-                              borderTop: `1px solid ${C.border}`,
+                              color: C.muted,
+                              fontSize: 14,
+                              textAlign: "center",
+                              padding: "1.5rem 0",
                             }}
                           >
+                            Nenhuma entrega de squeeze registrada ainda.
+                          </div>
+                        );
+                      }
+                      return (
+                        <div
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 12,
+                          }}
+                        >
+                          <div style={s.card}>
                             <div
                               style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: 8,
+                                fontSize: 14,
+                                fontWeight: 600,
+                                marginBottom: 8,
+                                color: C.successText,
                               }}
                             >
-                              <div
-                                style={{
-                                  width: 26,
-                                  height: 26,
-                                  borderRadius: 999,
-                                  background: c.bg,
-                                  display: "flex",
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                  fontSize: 11,
-                                  fontWeight: 600,
-                                  color: c.text,
-                                }}
-                              >
-                                {initials(m.nome)}
-                              </div>
-                              <div>
+                              Squeeze entregue ({membrosSqueeze.length})
+                            </div>
+                            {membrosSqueeze.map((m) => {
+                              const c = cor(m.ministerio_id);
+                              const minNome =
+                                ministerios.find(
+                                  (min) => min.id === m.ministerio_id
+                                )?.nome || "";
+                              return (
                                 <div
+                                  key={m.id}
                                   style={{
-                                    fontSize: 13,
-                                    color: C.text,
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    padding: "4px 0",
+                                    borderTop: `1px solid ${C.border}`,
                                   }}
                                 >
-                                  {m.nome}
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: 8,
+                                    }}
+                                  >
+                                    <div
+                                      style={{
+                                        width: 26,
+                                        height: 26,
+                                        borderRadius: 999,
+                                        background: c.bg,
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        fontSize: 11,
+                                        fontWeight: 600,
+                                        color: c.text,
+                                      }}
+                                    >
+                                      {initials(m.nome)}
+                                    </div>
+                                    <div>
+                                      <div
+                                        style={{
+                                          fontSize: 13,
+                                          color: C.text,
+                                        }}
+                                      >
+                                        {m.nome}
+                                      </div>
+                                      <div
+                                        style={{
+                                          fontSize: 11,
+                                          color: C.muted,
+                                        }}
+                                      >
+                                        {minNome}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div
+                                    style={{
+                                      fontSize: 11,
+                                      color: C.muted,
+                                    }}
+                                  >
+                                    {m.data_squeeze
+                                      ? `Entregue em ${formatDate(
+                                          m.data_squeeze
+                                        )}`
+                                      : ""}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    if (relTipo === "entregas_cordao") {
+                      if (!membrosCordao.length) {
+                        return (
+                          <div
+                            style={{
+                              color: C.muted,
+                              fontSize: 14,
+                              textAlign: "center",
+                              padding: "1.5rem 0",
+                            }}
+                          >
+                            Nenhuma entrega de cordão registrada ainda.
+                          </div>
+                        );
+                      }
+                      return (
+                        <div
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 12,
+                          }}
+                        >
+                          <div style={s.card}>
+                            <div
+                              style={{
+                                fontSize: 14,
+                                fontWeight: 600,
+                                marginBottom: 8,
+                                color: C.primaryText,
+                              }}
+                            >
+                              Cordão do crachá entregue (
+                              {membrosCordao.length})
+                            </div>
+                            {membrosCordao.map((m) => {
+                              const c = cor(m.ministerio_id);
+                              const minNome =
+                                ministerios.find(
+                                  (min) => min.id === m.ministerio_id
+                                )?.nome || "";
+                              return (
+                                <div
+                                  key={m.id}
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    padding: "4px 0",
+                                    borderTop: `1px solid ${C.border}`,
+                                  }}
+                                >
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: 8,
+                                    }}
+                                  >
+                                    <div
+                                      style={{
+                                        width: 26,
+                                        height: 26,
+                                        borderRadius: 999,
+                                        background: c.bg,
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        fontSize: 11,
+                                        fontWeight: 600,
+                                        color: c.text,
+                                      }}
+                                    >
+                                      {initials(m.nome)}
+                                    </div>
+                                    <div>
+                                      <div
+                                        style={{
+                                          fontSize: 13,
+                                          color: C.text,
+                                        }}
+                                      >
+                                        {m.nome}
+                                      </div>
+                                      <div
+                                        style={{
+                                          fontSize: 11,
+                                          color: C.muted,
+                                        }}
+                                      >
+                                        {minNome}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div
+                                    style={{
+                                      fontSize: 11,
+                                      color: C.muted,
+                                    }}
+                                  >
+                                    {m.data_cordao
+                                      ? `Entregue em ${formatDate(
+                                          m.data_cordao
+                                        )}`
+                                      : ""}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    // relTipo === "entregas_camisa"
+                    if (!membrosCamisa.length) {
+                      return (
+                        <div
+                          style={{
+                            color: C.muted,
+                            fontSize: 14,
+                            textAlign: "center",
+                            padding: "1.5rem 0",
+                          }}
+                        >
+                          Nenhuma entrega de camiseta registrada ainda.
+                        </div>
+                      );
+                    }
+                    return (
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 12,
+                        }}
+                      >
+                        <div style={s.card}>
+                          <div
+                            style={{
+                              fontSize: 14,
+                              fontWeight: 600,
+                              marginBottom: 8,
+                              color: C.primaryText,
+                            }}
+                          >
+                            Camiseta do ministério entregue (
+                            {membrosCamisa.length})
+                          </div>
+                          {membrosCamisa.map((m) => {
+                            const c = cor(m.ministerio_id);
+                            const minNome =
+                              ministerios.find(
+                                (min) => min.id === m.ministerio_id
+                              )?.nome || "";
+                            return (
+                              <div
+                                key={m.id}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  padding: "4px 0",
+                                  borderTop: `1px solid ${C.border}`,
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 8,
+                                  }}
+                                >
+                                  <div
+                                    style={{
+                                      width: 26,
+                                      height: 26,
+                                      borderRadius: 999,
+                                      background: c.bg,
+                                      display: "flex",
+                                      alignItems: "center",
+                                      justifyContent: "center",
+                                      fontSize: 11,
+                                      fontWeight: 600,
+                                      color: c.text,
+                                    }}
+                                  >
+                                    {initials(m.nome)}
+                                  </div>
+                                  <div>
+                                    <div
+                                      style={{
+                                        fontSize: 13,
+                                        color: C.text,
+                                      }}
+                                    >
+                                      {m.nome}
+                                    </div>
+                                    <div
+                                      style={{
+                                        fontSize: 11,
+                                        color: C.muted,
+                                      }}
+                                    >
+                                      {minNome}
+                                      {m.tamanho_camisa &&
+                                        ` · ${m.tamanho_camisa}`}
+                                    </div>
+                                  </div>
                                 </div>
                                 <div
                                   style={{
@@ -2578,293 +2969,384 @@ export default function App() {
                                     color: C.muted,
                                   }}
                                 >
-                                  {minNome}
-                                  {m.tamanho_camisa &&
-                                    ` · ${m.tamanho_camisa}`}
+                                  {m.data_camisa
+                                    ? `Entregue em ${formatDate(
+                                        m.data_camisa
+                                      )}`
+                                    : ""}
                                 </div>
                               </div>
-                            </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </>
+              ) : mesesOpts.length === 0 ? (
+                <div
+                  style={{
+                    color: C.muted,
+                    fontSize: 14,
+                    textAlign: "center",
+                    padding: "2rem 0",
+                  }}
+                >
+                  Nenhum culto registrado ainda.
+                </div>
+              ) : (
+                <>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: 12,
+                    }}
+                  >
+                    <div style={{ fontSize: 13, color: C.muted }}>
+                      {cultosFiltradosMes(mesSel).length} culto(s) em{" "}
+                      {mesLabel(mesSel)}
+                    </div>
+                    <button
+                      style={s.btnPrimary}
+                      onClick={() => exportarPDF(mesSel, relTipo)}
+                    >
+                      ⬇ Exportar PDF
+                    </button>
+                  </div>
+
+                  {relTipo === "frequencia" &&
+                    relFrequencia(mesSel).map(
+                      ({ nome, minNome, minId, ocorrencias }) => {
+                        const c = cor(minId);
+                        return (
+                          <div key={nome} style={s.card}>
                             <div
                               style={{
-                                fontSize: 11,
-                                color: C.muted,
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "flex-start",
                               }}
                             >
-                              {m.data_camisa
-                                ? `Entregue em ${formatDate(
-                                    m.data_camisa
-                                  )}`
-                                : ""}
+                              <div
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 10,
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    width: 32,
+                                    height: 32,
+                                    borderRadius: 999,
+                                    background: c.bg,
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    color: c.text,
+                                  }}
+                                >
+                                  {initials(nome)}
+                                </div>
+                                <div>
+                                  <div
+                                    style={{
+                                      fontSize: 13,
+                                      fontWeight: 600,
+                                      color: C.text,
+                                    }}
+                                  >
+                                    {nome}
+                                  </div>
+                                  <div
+                                    style={{
+                                      fontSize: 11,
+                                      color: C.muted,
+                                    }}
+                                  >
+                                    {minNome}
+                                  </div>
+                                </div>
+                              </div>
+                              <span
+                                style={s.badge(C.primaryBg, C.primaryText)}
+                              >
+                                {ocorrencias.length} culto(s)
+                              </span>
                             </div>
+                            {ocorrencias.length > 0 && (
+                              <div
+                                style={{
+                                  marginTop: 8,
+                                  display: "flex",
+                                  flexWrap: "wrap",
+                                  gap: 4,
+                                }}
+                              >
+                                {ocorrencias.map((o, i) => (
+                                  <span
+                                    key={i}
+                                    style={{
+                                      ...s.badge("#020617", C.muted),
+                                      fontSize: 11,
+                                    }}
+                                  >
+                                    {formatDate(o.data)} {o.turno}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         );
-                      })}
-                    </div>
-                  </div>
-                );
-              })()}
-            </>
-          ) : mesesOpts.length === 0 ? (
-            <div
-              style={{
-                color: C.muted,
-                fontSize: 14,
-                textAlign: "center",
-                padding: "2rem 0",
-              }}
-            >
-              Nenhum culto registrado ainda.
-            </div>
-          ) : (
-            <>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: 12,
-                }}
-              >
-                <div style={{ fontSize: 13, color: C.muted }}>
-                  {cultosFiltradosMes(mesSel).length} culto(s) em{" "}
-                  {mesLabel(mesSel)}
-                </div>
-                <button
-                  style={s.btnPrimary}
-                  onClick={() => exportarPDF(mesSel, relTipo)}
-                >
-                  ⬇ Exportar PDF
-                </button>
-              </div>
+                      }
+                    )}
 
-              {relTipo === "frequencia" &&
-                relFrequencia(mesSel).map(
-                  ({ nome, minNome, minId, ocorrencias }) => {
-                    const c = cor(minId);
-                    return (
-                      <div key={nome} style={s.card}>
+                  {relTipo === "naodevolvidos" &&
+                    (() => {
+                      const lista = relNaoDevolvidos(mesSel);
+                      return lista.length === 0 ? (
                         <div
                           style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "flex-start",
+                            color: C.muted,
+                            fontSize: 14,
+                            textAlign: "center",
+                            padding: "1.5rem 0",
                           }}
                         >
+                          Nenhuma ocorrência no período.
+                        </div>
+                      ) : (
+                        lista.map((o, i) => (
                           <div
+                            key={i}
                             style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 10,
+                              ...s.card,
+                              borderLeft: `3px solid ${C.dangerBorder}`,
                             }}
                           >
                             <div
                               style={{
-                                width: 32,
-                                height: 32,
-                                borderRadius: 999,
-                                background: c.bg,
                                 display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                fontSize: 12,
-                                fontWeight: 600,
-                                color: c.text,
+                                justifyContent: "space-between",
                               }}
                             >
-                              {initials(nome)}
-                            </div>
-                            <div>
-                              <div
-                                style={{
-                                  fontSize: 13,
-                                  fontWeight: 600,
-                                  color: C.text,
-                                }}
-                              >
-                                {nome}
+                              <div>
+                                <div
+                                  style={{
+                                    fontSize: 13,
+                                    fontWeight: 600,
+                                    color: C.text,
+                                  }}
+                                >
+                                  {o.nome}
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: 11,
+                                    color: C.muted,
+                                  }}
+                                >
+                                  {o.minNome} · {formatDate(o.data)}{" "}
+                                  {o.turno}
+                                </div>
                               </div>
+                              <span
+                                style={s.badge(C.dangerBg, C.dangerText)}
+                              >
+                                Não devolvido
+                              </span>
+                            </div>
+
+                            {o.comentarioCulto && (
                               <div
                                 style={{
+                                  marginTop: 6,
+                                  paddingTop: 6,
+                                  borderTop: `1px solid ${C.border}`,
                                   fontSize: 11,
                                   color: C.muted,
                                 }}
                               >
-                                {minNome}
+                                <span
+                                  style={{
+                                    fontWeight: 600,
+                                    textTransform: "uppercase",
+                                    letterSpacing: 0.5,
+                                    fontSize: 10,
+                                    marginRight: 4,
+                                  }}
+                                >
+                                  Comentário do culto:
+                                </span>
+                                {o.comentarioCulto}
                               </div>
-                            </div>
+                            )}
                           </div>
-                          <span
-                            style={s.badge(C.primaryBg, C.primaryText)}
-                          >
-                            {ocorrencias.length} culto(s)
-                          </span>
-                        </div>
-                        {ocorrencias.length > 0 && (
-                          <div
-                            style={{
-                              marginTop: 8,
-                              display: "flex",
-                              flexWrap: "wrap",
-                              gap: 4,
-                            }}
-                          >
-                            {ocorrencias.map((o, i) => (
-                              <span
-                                key={i}
-                                style={{
-                                  ...s.badge("#020617", C.muted),
-                                  fontSize: 11,
-                                }}
-                              >
-                                {formatDate(o.data)} {o.turno}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  }
-                )}
+                        ))
+                      );
+                    })()}
 
-{relTipo === "naodevolvidos" &&
-  (() => {
-    const lista = relNaoDevolvidos(mesSel);
-    return lista.length === 0 ? (
-      <div
-        style={{
-          color: C.muted,
-          fontSize: 14,
-          textAlign: "center",
-          padding: "1.5rem 0",
-        }}
-      >
-        Nenhuma ocorrência no período.
-      </div>
-    ) : (
-      lista.map((o, i) => (
-        <div
-          key={i}
-          style={{
-            ...s.card,
-            borderLeft: `3px solid ${C.dangerBorder}`,
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-            }}
-          >
-            <div>
-              <div
-                style={{
-                  fontSize: 13,
-                  fontWeight: 600,
-                  color: C.text,
-                }}
-              >
-                {o.nome}
-              </div>
-              <div
-                style={{
-                  fontSize: 11,
-                  color: C.muted,
-                }}
-              >
-                {o.minNome} · {formatDate(o.data)} {o.turno}
-              </div>
-            </div>
-            <span
-              style={s.badge(C.dangerBg, C.dangerText)}
-            >
-              Não devolvido
-            </span>
-          </div>
-
-          {o.comentarioCulto && (
-            <div
-              style={{
-                marginTop: 6,
-                paddingTop: 6,
-                borderTop: `1px solid ${C.border}`,
-                fontSize: 11,
-                color: C.muted,
-              }}
-            >
-              <span
-                style={{
-                  fontWeight: 600,
-                  textTransform: "uppercase",
-                  letterSpacing: 0.5,
-                  fontSize: 10,
-                  marginRight: 4,
-                }}
-              >
-                Comentário do culto:
-              </span>
-              {o.comentarioCulto}
-            </div>
-          )}
-        </div>
-      ))
-    );
-  })()} 
-              {relTipo === "ministerios" &&
-                relPorMinisterio(mesSel).map(
-                  ({ minId, minNome, total, membrosCount }) => {
-                    const c = cor(minId);
-                    return (
-                      <div key={minId} style={s.card}>
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 10,
-                            }}
-                          >
+                  {relTipo === "ministerios" &&
+                    relPorMinisterio(mesSel).map(
+                      ({ minId, minNome, total, membrosCount }) => {
+                        const c = cor(minId);
+                        return (
+                          <div key={minId} style={s.card}>
                             <div
                               style={{
-                                width: 28,
-                                height: 28,
-                                borderRadius: 999,
-                                background: c.bg,
-                                border: `1px solid ${c.border}`,
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
                               }}
-                            />
-                            <div>
+                            >
                               <div
                                 style={{
-                                  fontSize: 13,
-                                  fontWeight: 600,
-                                  color: C.text,
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 10,
                                 }}
                               >
-                                {minNome}
+                                <div
+                                  style={{
+                                    width: 28,
+                                    height: 28,
+                                    borderRadius: 999,
+                                    background: c.bg,
+                                    border: `1px solid ${c.border}`,
+                                  }}
+                                />
+                                <div>
+                                  <div
+                                    style={{
+                                      fontSize: 13,
+                                      fontWeight: 600,
+                                      color: C.text,
+                                    }}
+                                  >
+                                    {minNome}
+                                  </div>
+                                  <div
+                                    style={{
+                                      fontSize: 11,
+                                      color: C.muted,
+                                    }}
+                                  >
+                                    {membrosCount} membro(s) diferente(s)
+                                  </div>
+                                </div>
                               </div>
-                              <div
-                                style={{ fontSize: 11, color: C.muted }}
+                              <span
+                                style={s.badge(C.primaryBg, C.primaryText)}
                               >
-                                {membrosCount} membro(s) diferente(s)
-                              </div>
+                                {total} registro(s)
+                              </span>
                             </div>
                           </div>
-                          <span
-                            style={s.badge(C.primaryBg, C.primaryText)}
-                          >
-                            {total} registro(s)
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  }
-                )}
+                        );
+                      }
+                    )}
+                </>
+              )}
+            </>
+          ) : (
+            /* RELATÓRIOS POR CULTO */
+            <>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "2fr 1fr",
+                  gap: 10,
+                  marginBottom: 16,
+                }}
+              >
+                <div>
+                  <label style={s.label}>Culto</label>
+                  <select
+                    value={relCultoId}
+                    onChange={(e) => setRelCultoId(e.target.value)}
+                    style={s.input}
+                  >
+                    <option value="">Selecione um culto</option>
+                    {cultos.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {formatDate(c.data)} — {c.turno}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={s.label}>Tipo de relatório</label>
+                  <select
+                    value={relCultoTipo}
+                    onChange={(e) => setRelCultoTipo(e.target.value)}
+                    style={s.input}
+                  >
+                    <option value="membros">Membros que serviram</option>
+                    <option value="ministerios">Pessoas por ministério</option>
+                  </select>
+                </div>
+              </div>
+
+              {relCultoId && (
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    marginBottom: 12,
+                  }}
+                >
+                  <button
+                    style={s.btnPrimary}
+                    onClick={() =>
+                      exportarPDFPorCulto(
+                        relCultoId,
+                        relCultoTipo,
+                        cultos,
+                        checkins,
+                        ministerios
+                      )
+                    }
+                  >
+                    ⬇ Exportar PDF
+                  </button>
+                </div>
+              )}
+
+              {!relCultoId ? (
+                <div
+                  style={{
+                    color: C.muted,
+                    fontSize: 14,
+                    textAlign: "center",
+                    padding: "1.5rem 0",
+                  }}
+                >
+                  Selecione um culto para visualizar.
+                </div>
+              ) : relCultoTipo === "membros" ? (
+                <RelatorioPorCultoMembros
+                  culto={cultos.find((c) => c.id === relCultoId)}
+                  checkins={checkins.filter(
+                    (ck) => ck.culto_id === relCultoId
+                  )}
+                  ministerios={ministerios}
+                  cor={cor}
+                />
+              ) : (
+                <RelatorioPorCultoMinisterios
+                  culto={cultos.find((c) => c.id === relCultoId)}
+                  checkins={checkins.filter(
+                    (ck) => ck.culto_id === relCultoId
+                  )}
+                  ministerios={ministerios}
+                  cor={cor}
+                />
+              )}
             </>
           )}
         </div>
